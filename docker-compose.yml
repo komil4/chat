@@ -1,0 +1,227 @@
+version: '3.8'
+
+services:
+  # Jitsi Meet Services
+  jitsi-web:
+    image: jitsi/web:stable
+    restart: unless-stopped
+    ports:
+      - "8000:80"
+      - "8443:443"
+    volumes:
+      - ./jitsi/web:/config:Z
+      - ./jitsi/web/letsencrypt:/etc/letsencrypt:Z
+      - ./jitsi/transcripts:/usr/share/jitsi-meet/transcripts:Z
+    environment:
+      - ENABLE_AUTH=1
+      - ENABLE_GUESTS=1
+      - ENABLE_LETSENCRYPT=0
+      - ENABLE_HTTP_REDIRECT=1
+      - ENABLE_HSTS=0
+      - ENABLE_RECORDING=1
+      - JICOFO_AUTH_USER=focus
+      - XMPP_DOMAIN=meet.jitsi
+      - XMPP_AUTH_DOMAIN=auth.meet.jitsi
+      - XMPP_BOSH_URL_BASE=http://prosody:5280
+      - XMPP_MUC_DOMAIN=muc.meet.jitsi
+      - TZ=Europe/Moscow
+      - JIBRI_BREWERY_MUC=jibribrewery
+      - JIBRI_REQUEST_RETRIES=5
+      - JIBRI_XMPP_USER=jibri
+      - JIBRI_XMPP_PASSWORD=passw0rd
+    depends_on:
+      - prosody
+    networks:
+      - meet.jitsi
+
+  prosody:
+    image: jitsi/prosody:stable
+    restart: unless-stopped
+    expose:
+      - "5222"
+      - "5347"
+      - "5280"
+    volumes:
+      - ./jitsi/prosody/config:/config:Z
+      - ./jitsi/prosody/prosody-plugins-custom:/prosody-plugins-custom:Z
+    environment:
+      - AUTH_TYPE=internal
+      - ENABLE_AUTH=1
+      - ENABLE_GUESTS=1
+      - GLOBAL_MODULES=
+      - GLOBAL_CONFIG=
+      - LDAP_URL=ldap://${LDAP_HOST}:${LDAP_PORT}
+      - LDAP_BASE=${LDAP_BASE_DN}
+      - XMPP_DOMAIN=meet.jitsi
+      - XMPP_AUTH_DOMAIN=auth.meet.jitsi
+      - XMPP_MUC_DOMAIN=muc.meet.jitsi
+      - XMPP_INTERNAL_MUC_DOMAIN=internal-muc.meet.jitsi
+      - XMPP_MODULES=
+      - XMPP_MUC_MODULES=
+      - XMPP_INTERNAL_MUC_MODULES=
+      - XMPP_RECORDER_DOMAIN=recorder.meet.jitsi
+      - JICOFO_COMPONENT_SECRET=s3cr37
+      - JICOFO_AUTH_USER=focus
+      - JICOFO_AUTH_PASSWORD=passw0rd
+      - JVB_AUTH_USER=jvb
+      - JVB_AUTH_PASSWORD=passw0rd
+      - JIGASI_XMPP_USER=jigasi
+      - JIGASI_XMPP_PASSWORD=passw0rd
+      - JIBRI_XMPP_USER=jibri
+      - JIBRI_XMPP_PASSWORD=passw0rd
+      - JIBRI_RECORDER_USER=recorder
+      - JIBRI_RECORDER_PASSWORD=passw0rd
+      - JWT_APP_ID=my_jitsi_app_id
+      - JWT_APP_SECRET=my_jitsi_app_secret
+      - JWT_ACCEPTED_ISSUERS=my_jitsi_app_id
+      - JWT_ACCEPTED_AUDIENCES=my_jitsi_app_id
+      - JWT_ASAP_KEYSERVER=https://example.com/.well-known/jwks.json
+      - JWT_ALLOW_EMPTY=0
+      - JWT_AUTH_TYPE=token
+      - JWT_TOKEN_AUTH_MODULE=token_verification
+      - LOG_LEVEL=info
+      - TZ=Europe/Moscow
+    networks:
+      - meet.jitsi
+
+  jicofo:
+    image: jitsi/jicofo:stable
+    restart: unless-stopped
+    volumes:
+      - ./jitsi/jicofo:/config:Z
+    environment:
+      - ENABLE_AUTH=1
+      - XMPP_DOMAIN=meet.jitsi
+      - XMPP_AUTH_DOMAIN=auth.meet.jitsi
+      - XMPP_INTERNAL_MUC_DOMAIN=internal-muc.meet.jitsi
+      - XMPP_MUC_DOMAIN=muc.meet.jitsi
+      - XMPP_SERVER=prosody
+      - JICOFO_COMPONENT_SECRET=s3cr37
+      - JICOFO_AUTH_USER=focus
+      - JICOFO_AUTH_PASSWORD=passw0rd
+      - JIBRI_BREWERY_MUC=jibribrewery
+      - JIBRI_REQUEST_RETRIES=5
+      - TZ=Europe/Moscow
+    depends_on:
+      - prosody
+    networks:
+      - meet.jitsi
+
+  jvb:
+    image: jitsi/jvb:stable
+    restart: unless-stopped
+    ports:
+      - "10000:10000/udp"
+      - "4443:4443"
+    volumes:
+      - ./jitsi/jvb:/config:Z
+    environment:
+      - DOCKER_HOST_ADDRESS=192.168.1.100
+      - XMPP_AUTH_DOMAIN=auth.meet.jitsi
+      - XMPP_INTERNAL_MUC_DOMAIN=internal-muc.meet.jitsi
+      - XMPP_SERVER=prosody
+      - JVB_AUTH_USER=jvb
+      - JVB_AUTH_PASSWORD=passw0rd
+      - JVB_BREWERY_MUC=jvbbrewery
+      - JVB_PORT=10000
+      - JVB_TCP_HARVESTER_DISABLED=true
+      - JVB_TCP_PORT=4443
+      - JVB_STUN_SERVERS=meet-jit-si-turnrelay.jitsi.net:443
+      - TZ=Europe/Moscow
+    depends_on:
+      - prosody
+    networks:
+      - meet.jitsi
+
+  # Jibri for recording
+  jibri:
+    image: jitsi/jibri:stable
+    restart: unless-stopped
+    volumes:
+      - ./jitsi/jibri:/config:Z
+      - /dev/shm:/dev/shm
+      - ./jitsi/recordings:/tmp/recordings:Z
+    cap_add:
+      - SYS_ADMIN
+    devices:
+      - /dev/snd:/dev/snd
+    environment:
+      - ENABLE_RECORDING=1
+      - XMPP_AUTH_DOMAIN=auth.meet.jitsi
+      - XMPP_INTERNAL_MUC_DOMAIN=internal-muc.meet.jitsi
+      - XMPP_DOMAIN=meet.jitsi
+      - XMPP_SERVER=prosody
+      - XMPP_RECORDER_DOMAIN=recorder.meet.jitsi
+      - JIBRI_XMPP_USER=jibri
+      - JIBRI_XMPP_PASSWORD=passw0rd
+      - JIBRI_RECORDER_USER=recorder
+      - JIBRI_RECORDER_PASSWORD=passw0rd
+      - JIBRI_BREWERY_MUC=jibribrewery
+      - JIBRI_RECORDING_DIR=/tmp/recordings
+      - JIBRI_FINALIZE_RECORDING_SCRIPT_PATH=/config/finalize.sh
+      - TZ=Europe/Moscow
+    depends_on:
+      - jicofo
+    networks:
+      - meet.jitsi
+
+  # Rocket.Chat Services
+  rocketchat:
+    image: rocket.chat:latest
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - PORT=3000
+      - ROOT_URL=http://localhost:3000
+      - MONGO_URL=mongodb://mongo:27017/rocketchat
+      - MONGO_OPLOG_URL=mongodb://mongo:27017/local
+      - ADMIN_USERNAME=admin
+      - ADMIN_PASS=changeme
+      - ADMIN_EMAIL=admin@company.com
+    depends_on:
+      - mongo
+    volumes:
+      - ./rocketchat/uploads:/app/uploads:Z
+    networks:
+      - rocketchat
+
+  mongo:
+    image: mongo:4.4
+    restart: unless-stopped
+    volumes:
+      - ./rocketchat/data/db:/data/db:Z
+      - ./rocketchat/data/dump:/dump:Z
+    command: mongod --oplogSize 128 --replSet rs0 --storageEngine=wiredTiger
+    networks:
+      - rocketchat
+
+  # MongoDB replica set init
+  mongo-init-replica:
+    image: mongo:4.4
+    command: >
+      bash -c "
+        for i in `seq 1 30`; do
+          mongo mongo/rocketchat --eval \"
+            rs.initiate({
+              _id: 'rs0',
+              members: [ { _id: 0, host: 'localhost:27017' } ]})\" &&
+          s=$$? && break || s=$$?;
+          echo \"Tried $$i times. Waiting 5 secs...\";
+          sleep 5;
+        done; (exit $$s)"
+    depends_on:
+      - mongo
+    networks:
+      - rocketchat
+
+
+networks:
+  meet.jitsi:
+  rocketchat:
+
+volumes:
+  jitsi-config:
+  jitsi-transcripts:
+  jitsi-recordings:
+  rocketchat-data:
